@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>UniEcuador - Buscador de Oferta Académica</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+    
+    <style>
+        :root {
+            --primary: #0b3b5c;
+            --secondary: #1e6f9f;
+            --accent-orange: #b45309;
+            --accent-green: #2d6a4f;
+            --bg-light: #f5f9ff;
+            --white: #ffffff;
+            --text: #1f2937;
+        }
+
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: 'Inter', sans-serif; background: var(--bg-light); color: var(--text); overflow: hidden; }
+
+        /* Layout */
+        .app-container { display: flex; height: 100vh; width: 100vw; }
+
+        /* Map Section (60%) */
+        #map { flex: 0 0 60%; height: 100%; z-index: 1; }
+
+        /* Sidebar (40%) */
+        .sidebar {
+            flex: 0 0 40%;
+            display: flex;
+            flex-direction: column;
+            background: var(--white);
+            box-shadow: -2px 0 10px rgba(0,0,0,0.1);
+            z-index: 2;
+            overflow-y: auto;
+        }
+
+        /* Header & Filters */
+        .header { padding: 20px; background: var(--primary); color: white; }
+        .filters { padding: 15px; border-bottom: 1px solid #e5e7eb; }
+        .filter-group { margin-bottom: 15px; }
+        .filter-group label { display: block; font-size: 0.8rem; font-weight: 600; margin-bottom: 8px; color: #6b7280; text-transform: uppercase; }
+        
+        .btn-group { display: flex; gap: 8px; flex-wrap: wrap; }
+        .btn-filter {
+            padding: 6px 12px; border: 1px solid #d1d5db; border-radius: 20px;
+            background: white; font-size: 0.85rem; cursor: pointer; transition: all 0.2s;
+        }
+        .btn-filter.active { background: var(--secondary); color: white; border-color: var(--secondary); }
+
+        .search-box { position: relative; }
+        .search-box input {
+            width: 100%; padding: 10px 40px 10px 15px; border: 1px solid #d1d5db; border-radius: 8px; outline: none;
+        }
+        .search-box i { position: absolute; right: 15px; top: 12px; color: #9ca3af; }
+
+        /* University List */
+        .uni-list { flex: 1; overflow-y: auto; }
+        .uni-item {
+            display: flex; align-items: center; padding: 15px; border-bottom: 1px solid #f3f4f6;
+            cursor: pointer; transition: background 0.2s;
+        }
+        .uni-item:hover { background: #f0f7ff; }
+        .uni-item.selected { border-left: 4px solid var(--secondary); background: #f0f7ff; }
+
+        .avatar {
+            width: 45px; height: 45px; border-radius: 12px; display: flex;
+            align-items: center; justify-content: center; font-weight: bold; color: white; margin-right: 15px;
+        }
+
+        /* Details Panel */
+        .details-panel { padding: 20px; background: #fafafa; border-top: 2px solid #e5e7eb; display: none; }
+        .details-panel.active { display: block; }
+        .grid-info { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin: 15px 0; }
+        .info-card { background: white; padding: 10px; border-radius: 8px; border: 1px solid #eee; }
+        .info-card span { display: block; font-size: 0.75rem; color: #6b7280; }
+        .info-card p { font-size: 0.9rem; font-weight: 600; }
+
+        .btn-download {
+            width: 100%; padding: 12px; background: var(--accent-green); color: white;
+            border: none; border-radius: 8px; font-weight: 600; cursor: pointer; margin-top: 15px;
+        }
+
+        /* Responsive */
+        @media (max-width: 768px) {
+            .app-container { flex-direction: column; }
+            #map { flex: 0 0 40%; }
+            .sidebar { flex: 0 0 60%; }
+        }
+    </style>
+</head>
+<body>
+
+    <div class="app-container">
+        <div id="map"></div>
+
+        <aside class="sidebar">
+            <div class="header">
+                <h2>UniEcuador <i class="fas fa-graduation-cap"></i></h2>
+                <p style="font-size: 0.8rem; opacity: 0.8;">Buscador de Oferta Académica 2026</p>
+            </div>
+
+            <div class="filters">
+                <div class="filter-group">
+                    <label>Ciudad</label>
+                    <div class="btn-group" id="cityFilters">
+                        <button class="btn-filter active" data-city="Todas">Todas</button>
+                        <button class="btn-filter" data-city="Quito">Quito</button>
+                        <button class="btn-filter" data-city="Guayaquil">Guayaquil</button>
+                        <button class="btn-filter" data-city="Cuenca">Cuenca</button>
+                    </div>
+                </div>
+
+                <div class="filter-group">
+                    <label>Carrera de interés</label>
+                    <div class="search-box">
+                        <input type="text" id="careerSearch" list="careerList" placeholder="Ej: Medicina, Software...">
+                        <i class="fas fa-search"></i>
+                        <datalist id="careerList"></datalist>
+                    </div>
+                </div>
+            </div>
+
+            <div class="uni-list" id="uniList">
+                </div>
+
+            <div class="details-panel" id="detailsPanel">
+                </div>
+        </aside>
+    </div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <script>
+        let universities = [];
+        let filteredUnis = [];
+        let map, markersLayer;
+
+        const config = {
+            cities: {
+                "Quito": [-0.18, -78.5, 11],
+                "Guayaquil": [-2.17, -79.92, 12],
+                "Cuenca": [-2.90, -79.00, 13],
+                "Ecuador": [-1.83, -78.18, 7]
+            }
+        };
+
+        // Inicializar Mapa
+        function initMap() {
+            map = L.map('map').setView(config.cities.Quito, 11);
+            L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                attribution: '© OpenStreetMap contributors'
+            }).addTo(map);
+            markersLayer = L.layerGroup().addTo(map);
+        }
+
+        // Cargar Datos
+        async function loadData() {
+            try {
+                const response = await fetch('data/universidades.json');
+                universities = await response.json();
+                populateCareerList();
+                applyFilters();
+            } catch (error) {
+                console.error("Error cargando JSON:", error);
+                // Fallback con datos de ejemplo si el fetch falla en local
+                universities = [{"id":1,"nombre":"Universidad Central del Ecuador","tipo":"Pública","ciudad":"Quito","lat":-0.1995,"lng":-78.5035,"carreras":["Medicina","Derecho"],"fechaExamen":"15 Julio 2026","costoReferencial":"Gratuito","calificacionMinima":"800","sitioWeb":"https://uce.edu.ec","telefono":"02222","salarioPromedio":"$900","ofertaLaboral":"Alta"}];
+                applyFilters();
+            }
+        }
+
+        function populateCareerList() {
+            const list = document.getElementById('careerList');
+            const careers = new Set();
+            universities.forEach(u => u.carreras.forEach(c => careers.add(c)));
+            careers.forEach(c => {
+                const opt = document.createElement('option');
+                opt.value = c;
+                list.appendChild(opt);
+            });
+        }
+
+        function applyFilters() {
+            const activeCity = document.querySelector('.btn-filter.active').dataset.city;
+            const careerTerm = document.getElementById('careerSearch').value.toLowerCase();
+
+            filteredUnis = universities.filter(u => {
+                const matchCity = activeCity === "Todas" || u.ciudad === activeCity;
+                const matchCareer = careerTerm === "" || u.carreras.some(c => c.toLowerCase().includes(careerTerm));
+                return matchCity && matchCareer;
+            });
+
+            renderList();
+            updateMarkers();
+            
+            if(activeCity !== "Todas") {
+                map.flyTo(config.cities[activeCity].slice(0,2), config.cities[activeCity][2]);
+            }
+        }
+
+        function updateMarkers() {
+            markersLayer.clearLayers();
+            filteredUnis.forEach(u => {
+                const color = u.tipo === 'Pública' ? '#0b3b5c' : (u.tipo === 'Privada' ? '#b45309' : '#2d6a4f');
+                const marker = L.circleMarker([u.lat, u.lng], {
+                    radius: 8,
+                    fillColor: color,
+                    color: "#fff",
+                    weight: 2,
+                    fillOpacity: 0.9
+                }).addTo(markersLayer);
+                
+                marker.bindPopup(`<b>${u.nombre}</b><br>${u.tipo}<br><small>${u.carreras.slice(0,3).join(', ')}...</small>`);
+                marker.on('click', () => showDetails(u.id));
+            });
+        }
+
+        function renderList() {
+            const container = document.getElementById('uniList');
+            container.innerHTML = filteredUnis.map(u => `
+                <div class="uni-item" onclick="showDetails(${u.id})">
+                    <div class="avatar" style="background: ${u.tipo === 'Pública' ? '#0b3b5c' : '#b45309'}">
+                        ${u.nombre.substring(0,2).toUpperCase()}
+                    </div>
+                    <div>
+                        <div style="font-weight:600; font-size:0.9rem;">${u.nombre}</div>
+                        <div style="font-size:0.75rem; color:#6b7280;">${u.ciudad} • ${u.tipo}</div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function showDetails(id) {
+            const uni = universities.find(u => u.id === id);
+            const panel = document.getElementById('detailsPanel');
+            panel.classList.add('active');
+            
+            panel.innerHTML = `
+                <h3 style="color: var(--primary); margin-bottom:10px;">${uni.nombre}</h3>
+                <p style="font-size:0.85rem; margin-bottom:15px;">${uni.carreras.length} carreras disponibles.</p>
+                
+                <div class="grid-info">
+                    <div class="info-card"><span>Admisión</span><p>${uni.fechaExamen}</p></div>
+                    <div class="info-card"><span>Inversión</span><p>${uni.costoReferencial}</p></div>
+                    <div class="info-card"><span>Puntaje Ref.</span><p>${uni.calificacionMinima}</p></div>
+                    <div class="info-card"><span>Sueldo Est.</span><p>${uni.salarioPromedio}</p></div>
+                </div>
+
+                <div style="font-size:0.85rem; margin:15px 0;">
+                    <strong>Mercado Laboral:</strong> ${uni.ofertaLaboral}<br>
+                    <strong>Web:</strong> <a href="${uni.sitioWeb}" target="_blank">${uni.sitioWeb}</a>
+                </div>
+
+                <button class="btn-download" onclick="downloadPDF(${uni.id})">
+                    <i class="fas fa-file-pdf"></i> Descargar Plan de Admisión
+                </button>
+            `;
+            
+            panel.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function downloadPDF(id) {
+            const uni = universities.find(u => u.id === id);
+            const element = document.createElement('div');
+            element.innerHTML = `
+                <div style="padding:40px; font-family: 'Inter', sans-serif;">
+                    <h1 style="color:#0b3b5c">${uni.nombre}</h1>
+                    <hr>
+                    <h3>Detalles de la Oferta Académica</h3>
+                    <p><strong>Ciudad:</strong> ${uni.ciudad} | <strong>Tipo:</strong> ${uni.tipo}</p>
+                    <p><strong>Fecha de Examen:</strong> ${uni.fechaExamen}</p>
+                    <p><strong>Costo/Puntaje:</strong> ${uni.costoReferencial} / ${uni.calificacionMinima}</p>
+                    <p><strong>Salario Promedio Carrera:</strong> ${uni.salarioPromedio}</p>
+                    <h3>Carreras Disponibles:</h3>
+                    <ul>${uni.carreras.map(c => `<li>${c}</li>`).join('')}</ul>
+                    <p style="margin-top:20px; font-size:10px; color:gray;">Generado por UniEcuador el ${new Date().toLocaleDateString()}</p>
+                </div>
+            `;
+            html2pdf().from(element).save(`Admision_${uni.nombre.replace(/\s/g, '_')}.pdf`);
+        }
+
+        // Event Listeners
+        document.getElementById('cityFilters').addEventListener('click', (e) => {
+            if(e.target.classList.contains('btn-filter')) {
+                document.querySelectorAll('.btn-filter').forEach(b => b.classList.remove('active'));
+                e.target.classList.add('active');
+                applyFilters();
+            }
+        });
+
+        document.getElementById('careerSearch').addEventListener('input', applyFilters);
+
+        window.onload = () => {
+            initMap();
+            loadData();
+        };
+    </script>
+</body>
+</html>
